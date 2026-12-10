@@ -5,6 +5,7 @@
 *.iml
 .DS_Store
 .env
+*.md
 __pycache__/
 
 .env.*

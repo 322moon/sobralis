@@ -36,7 +36,7 @@ class CreateEventUseCase(
         if (key == null) return service.create(actor, request)
         if (!key.matches(Regex("[A-Za-z0-9._-]{1,100}"))) throw ValidationException("Некорректный Idempotency-Key")
         val id = "$actor:$key"
-        // Serialize only retries of this command; no remote calls are made while holding the lock.
+
         entityManager
             .createNativeQuery("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
             .setParameter("key", id)

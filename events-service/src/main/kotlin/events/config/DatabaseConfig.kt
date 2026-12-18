@@ -15,7 +15,6 @@ import org.springframework.transaction.reactive.TransactionalOperator
 
 @Configuration
 class DatabaseConfig {
-    // R2DBC disables Boot's default DataSource configuration, so JDBC is configured explicitly.
     @Bean @Primary
     @ConfigurationProperties("spring.datasource")
     fun jdbcProperties() = DataSourceProperties()

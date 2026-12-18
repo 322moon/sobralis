@@ -8,6 +8,9 @@ plugins {
 }
 kotlin { jvmToolchain(21) }
 allOpen { annotation("jakarta.persistence.Entity") }
+
+extra["testcontainers.version"] = "1.21.4"
+
 dependencies {
     implementation(project(":contracts"))
     implementation("org.jetbrains.kotlin:kotlin-reflect")

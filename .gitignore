@@ -5,6 +5,8 @@
 *.iml
 .DS_Store
 .env
+*.md
+!/screens/README.md
 __pycache__/
 
 .env.*

@@ -1,0 +1,60 @@
+server:
+  port: ${SERVER_PORT:8082}
+  shutdown: graceful
+spring:
+  application:
+    name: notifications-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  r2dbc:
+    url: ${R2DBC_URL:r2dbc:postgresql://localhost:15434/notifications}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    pool:
+      initial-size: 0
+      max-size: 4
+      max-acquire-time: 3s
+  flyway:
+    url: ${DB_URL:jdbc:postgresql://localhost:15434/notifications}
+    user: ${DB_USER}
+    password: ${DB_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+        linger.ms: 0
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+grpc:
+  port: ${GRPC_PORT:9092}
+internal:
+  token: ${SERVICE_TOKEN}
+messaging:
+  topic: application-decisions.v1
+
+spring.r2dbc.properties:
+  connectTimeout: PT3S
+  statementTimeout: PT5S
+  lockWaitTimeout: PT2S
+spring.kafka.admin:
+  fail-fast: false
+  properties:
+    request.timeout.ms: 3000
+    default.api.timeout.ms: 5000
+
+spring.flyway.locations: classpath:db/notifications
+spring.data.r2dbc.repositories.enabled: false

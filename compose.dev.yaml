@@ -1,0 +1,9 @@
+services:
+  users-db:
+    ports: ["127.0.0.1:15433:5432"]
+  notifications-db:
+    ports: ["127.0.0.1:15434:5432"]
+  users-service:
+    ports: ["127.0.0.1:9091:9091"]
+  notifications-service:
+    ports: ["127.0.0.1:9092:9092"]

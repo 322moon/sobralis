@@ -6,6 +6,8 @@ plugins {
 }
 kotlin { jvmToolchain(21) }
 
+extra["testcontainers.version"] = "1.21.4"
+
 dependencies {
     implementation(project(":contracts"))
     implementation("org.jetbrains.kotlin:kotlin-reflect")

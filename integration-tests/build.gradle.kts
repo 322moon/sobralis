@@ -4,6 +4,9 @@ plugins {
 }
 kotlin { jvmToolchain(21) }
 dependencyManagement { imports { mavenBom("org.springframework.boot:spring-boot-dependencies:3.4.0") } }
+
+extra["testcontainers.version"] = "1.21.4"
+
 dependencies {
     testImplementation(project(":contracts"))
     testImplementation(project(":users-service"))

@@ -3,6 +3,10 @@
 .kotlin
 .idea
 **/build
+frontend/node_modules
+frontend/dist
+mobile
+screens
 .env
 .DS_Store
 __pycache__/

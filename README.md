@@ -1,128 +1,114 @@
 # Sobralis
 
-Сервис поиска компании для прогулок, домашних встреч, вечеринок и поездок.
+Sobralis — приложение для поиска компании и организации совместных событий: прогулок, домашних встреч, вечеринок и поездок. Можно создать встречу, собрать заявки и подтвердить участников.
 
-**Kotlin + Spring Boot + Spring Data JPA/Hibernate + PostgreSQL.** Модульный монолит с двумя бизнес-модулями: `users` и `events`.
+Сейчас реализован только backend: Kotlin, Spring Boot MVC, Hibernate/JPA, gRPC, Kafka и PostgreSQL. Бизнес-сервисы сохраняют обычный последовательный код. Корутины и R2DBC используются для фоновой доставки и обработки уведомлений.
 
-Работают регистрация, HTTP Basic, события, заявки, одобрение/отклонение, выход и отмена. Частный адрес открывается после одобрения. Одновременные одобрения не могут превысить лимит мест.
+Документация сверена с исходниками 10 декабря 2026 года. Реализованные сценарии и ограничения — в [BUSINESS_LOGIC.md](BUSINESS_LOGIC.md), следующие задачи — в [BACKEND_ROADMAP.md](BACKEND_ROADMAP.md).
 
 ## Запуск
 
-Требуются Docker с Compose и интернет для первой сборки:
+Нужны Docker с Compose и интернет для первой сборки. Из корня репозитория:
 
 ```bash
-cp .env.example .env
-docker compose up --build -d
-docker compose logs -f app
+cp -n .env.example .env
 ```
 
-API: `http://localhost:8080/api/v1`. PostgreSQL доступна локально на `15432`; порты настраиваются в `.env`. Пример пароля предназначен для локальной разработки.
-
-Flyway создаёт схему, Hibernate проверяет её через `ddl-auto: validate`. Именованный volume сохраняет данные после перезапуска. Старая БД от `ddl-auto: update` автоматически не мигрируется.
-
-Для запуска из IDE нужен JDK 21. Поднимите БД через `docker compose up -d db`, задайте в Run Configuration `DB_URL=jdbc:postgresql://localhost:15432/sobralis`, `DB_USER` и `DB_PASSWORD` из `.env`, запустите `main.kt`. Spring не читает `.env` автоматически.
-
-## Проверка
-
-При запущенном Docker и JDK 21:
+При первом запуске заполните `DB_PASSWORD` и `SERVICE_TOKEN` в `.env`. Для токена можно использовать `openssl rand -hex 32`. Не перезаписывайте уже настроенный `.env`; он исключён из Git и Docker build context.
 
 ```bash
-./gradlew test
-./gradlew bootJar
+docker compose up --build --remove-orphans -d
+docker compose logs -f events-service
 ```
 
-Testcontainers использует отдельную PostgreSQL. Проверяются права, валидация, приватность, миграции, откат транзакции и гонки одобрения/отмены. Отчёт: `build/reports/tests/test/index.html`.
+REST API: `http://localhost:8080/api/v1`. Готовность: `http://localhost:8080/actuator/health/readiness`. Kafka и gRPC — внутренние интерфейсы; клиент использует REST. Карта, геокодирование и frontend не подключены.
 
-## API
+Остановка: `docker compose down`. Именованные volumes сохраняют данные. Для удаления данных не используйте `down -v`, если хотите их сохранить.
 
-Пути ниже указаны после `/api/v1`. JSON - `camelCase`, время - ISO 8601 с часовым поясом.
+## Сервисы
 
-Публичны регистрация, лента и карточка. Остальные запросы требуют Basic Auth с email и паролем. Проверка входа - `GET /users/me`; отдельного `/login` и токенов нет.
+| Проект | Ответственность |
+| --- | --- |
+| `events-service` | Внешний REST, события и заявки, права, вместимость, outbox; вызывает остальные сервисы по gRPC |
+| `users-service` | Аккаунты, регистрация, проверка email/пароля и профиль; JPA, отдельная БД |
+| `notifications-service` | Kafka consumer, inbox, уведомления внутри приложения; R2DBC, отдельная БД, чтение по gRPC |
+| `contracts` | Protobuf-контракты, общие ошибки и небольшой gRPC transport; не содержит общую бизнес-модель |
+| `integration-tests` | Тесты трёх Spring-приложений, реальных gRPC, PostgreSQL и Kafka |
+
+У каждого приложения свой Dockerfile и миграции. Событие и его заявки находятся в одной БД: проверка мест и решение остаются одной локальной транзакцией. Сервисы не читают бизнес-таблицы соседей.
+
+## Что проверить через REST
+
+Все пути ниже полные. Для JSON передавайте `Content-Type: application/json`. Защищённые запросы используют Basic Auth: email и пароль зарегистрированного пользователя. Отдельного `/login`, JWT и cookie-сессий нет.
 
 | Метод | Путь | Действие |
 | --- | --- | --- |
-| POST | `/users` | Регистрация, 201 |
-| GET | `/users/me` | Мой профиль |
-| POST | `/events` | Создание, 201 |
-| GET | `/events?city=Москва&page=0&size=20` | Лента будущих активных событий |
-| GET | `/events/{id}` | Карточка |
-| POST | `/events/{id}/cancel` | Отмена, 204 |
-| POST | `/events/{id}/applications` | Подать заявку, 201 |
-| GET | `/events/{id}/applications` | Заявки для организатора |
-| GET | `/events/{id}/applications/me` | Моя заявка |
-| PATCH | `/events/{id}/applications/{applicationId}` | Решение: APPROVED или REJECTED |
-| POST | `/events/{id}/applications/me/withdraw` | Отозвать / выйти |
+| POST | `/api/v1/users` | Регистрация: `email`, `name`, `password` |
+| GET | `/api/v1/users/me` | Свой профиль |
+| POST | `/api/v1/events` | Создать событие; необязательный `Idempotency-Key` для безопасного повтора |
+| GET | `/api/v1/events?city=Москва&page=0&size=20` | Будущие активные события |
+| GET | `/api/v1/events/{id}` | Карточка |
+| POST | `/api/v1/events/{id}/cancel` | Отмена организатором, 204 |
+| POST | `/api/v1/events/{id}/applications` | Подать заявку |
+| GET | `/api/v1/events/{id}/applications` | Все заявки, только организатор |
+| GET | `/api/v1/events/{id}/applications/me` | Своя заявка |
+| PATCH | `/api/v1/events/{id}/applications/{applicationId}` | `{"status":"APPROVED"}` или `REJECTED` |
+| POST | `/api/v1/events/{id}/applications/me/withdraw` | Отозвать заявку / выйти |
+| GET | `/api/v1/notifications?page=0&size=20` | Свои уведомления о решении; появляются асинхронно |
 
-Регистрация:
-
-```json
-{"email":"alex@example.com","name":"Алексей","password":"my-password-123"}
-```
-
-Создание события:
+Пример создания:
 
 ```json
 {
-  "title":"Настольные игры",
-  "description":"Играем и знакомимся",
-  "city":"Москва",
-  "publicLocation":"Район Арбат",
-  "privateAddress":"Адрес для подтверждённых участников",
-  "startsAt":"2030-06-01T12:00:00Z",
-  "capacity":5
+  "title": "Настолки дома",
+  "description": "Играем и знакомимся",
+  "city": "Москва",
+  "publicLocation": "Район метро Сокол",
+  "latitude": 55.8,
+  "longitude": 37.5,
+  "privateAddress": "Адрес для одобренных участников",
+  "startsAt": "2030-06-01T15:00:00Z",
+  "capacity": 5
 }
 ```
 
-`privateAddress` необязателен. В публичных полях указывайте только общедоступные сведения. Организатор определяется по аутентификации.
+Нужен публичный адрес **или** обе координаты; можно передать оба варианта. `city` остаётся обязательным. Координаты публичные: не ставьте точку частного дома, если не хотите её раскрывать. Адрес без координат возвращается с `latitude: null`, `longitude: null`.
 
-Одобрение или отклонение через PATCH:
+Ошибки возвращаются как `application/problem+json`: 400 — данные, 401 — вход, 403 — права, 404 — объект, 409 — конфликт, 503 — недоступная зависимость, 504 — downstream timeout. Бизнес-коды включают `EVENT_FULL`, `APPLICATION_ALREADY_EXISTS`, `APPLICATION_ALREADY_DECIDED`, `EVENT_CANCELLED`, `EVENT_STARTED`, `IDEMPOTENCY_KEY_REUSED`. Заголовок `X-Correlation-ID` возвращается клиенту и передаётся в gRPC и сообщения.
 
-```json
-{"status":"APPROVED"}
+При timeout команды результат может быть уже сохранён. Создание события повторяйте с тем же `Idempotency-Key` и тем же телом. Для заявки/решения сначала прочитайте текущее состояние. Регистрация автоматически не повторяется: наличие аккаунта можно проверить через `/users/me`.
+
+## Доставка уведомлений
+
+Уведомления о решении появляются асинхронно. Гарантии outbox/inbox, порядок обработки и интерфейс будущих каналов описаны в [бизнес-логике](BUSINESS_LOGIC.md#6-уведомления).
+
+Невалидные сообщения попадают в `application-decisions.v1.DLT`. После исправления обработчика корректное сообщение можно опубликовать повторно в исходный topic с теми же `messageId` и ключом `applicationId`: inbox не создаст повторный эффект для уже обработанного ID. Некорректное содержимое сначала нужно исправить.
+
+## Локальная разработка
+
+Учебный стенд не переносит аккаунты из прежней БД монолита. Пользователи регистрируются в users-service заново. Схемы БД сервисов создаёт и обновляет Flyway; Docker volumes сохраняются между запусками.
+
+Для IDEA нужен JDK 21. У каждого сервиса свой `main`, конфигурация `users.yaml`, `events.yaml` или `notifications.yaml`. Пример переменных:
+
+| Сервис | DB_USER | JDBC / R2DBC |
+| --- | --- | --- |
+| users | `users` | `DB_URL=jdbc:postgresql://localhost:15433/users` |
+| events | `DB_USER` из `.env` | `DB_URL=jdbc:postgresql://localhost:15432/sobralis`, `R2DBC_URL=r2dbc:postgresql://localhost:15432/sobralis` |
+| notifications | `notifications` | `DB_URL=jdbc:postgresql://localhost:15434/notifications`, `R2DBC_URL=r2dbc:postgresql://localhost:15434/notifications` |
+
+Также передайте `DB_USER`, `DB_PASSWORD`, `SERVICE_TOKEN`, `KAFKA_BOOTSTRAP_SERVERS=localhost:19092`. Порты users-db/notifications-db по умолчанию наружу не опубликованы. Для IDEA предусмотрен `compose.dev.yaml`: сначала выполните `docker compose -f compose.yaml -f compose.dev.yaml up -d`, дождитесь миграций, затем остановите три приложения через `docker compose stop events-service users-service notifications-service` и запускайте их `main` в IDEA. БД и Kafka останутся в Docker. Spring не читает `.env` автоматически. Межсервисные адреса по умолчанию — `localhost:9091` и `localhost:9092`.
+
+JPA и R2DBC имеют разные пулы и transaction manager. Корутинный publisher не изменяет бизнес-таблицы и не участвует в JPA-транзакциях. Coroutine gRPC-обработчики users-service целиком вызывают блокирующий сервис на ограниченном `Dispatchers.IO`; внутри JPA-транзакций нет смены потока.
+
+## Проверки
+
+```bash
+./gradlew check bootJar
+./gradlew ktlintFormat
 ```
 
-Стандартные ошибки JSON, UUID и HTTP обрабатывает Spring через `ProblemDetail`. Бизнес-ошибки используют тот же формат с дополнительным `code`:
+В исходниках 23 автотеста. Для интеграционных тестов нужен запущенный Docker. Они создают отдельные БД и Kafka; обычные контейнеры проекта не используются. Отчёты находятся в `*/build/reports/tests/test/index.html`. `check` включает KtLint всех Kotlin-модулей, кроме сгенерированного кода. Та же команда выполняется в GitHub Actions.
 
-```json
-{"type":"about:blank","title":"Conflict","status":409,"detail":"Свободных мест нет","code":"CONFLICT"}
-```
+На SIGTERM HTTP/gRPC прекращают приём запросов и ограниченно ждут активные операции; фоновые циклы прекращают захват новой работы, завершают текущую и закрываются до остановки Kafka-клиентов/пулов. Незавершённый outbox восстанавливается по lease, неподтверждённое сообщение — через Kafka и inbox. Compose даёт приложениям 40 секунд.
 
-400 - данные; 401 - аутентификация; 403 - права; 404 - объект; 409 - конфликт состояния/данных. Подробности неожиданных 500 остаются в логах.
-
-## Правила MVP
-
-- Событие сразу активно, редактирования нет. Организатор может отменить его до начала.
-- `capacity` - 1..100 приглашённых **без организатора**. PENDING не занимает место.
-- На событие одна заявка пользователя; повторной подачи после выхода или отклонения нет.
-- Организатор принимает/отклоняет только PENDING. Пользователь отзывает только свою PENDING/APPROVED заявку до начала.
-- После отмены изменения заявок запрещены; история остаётся в БД.
-- Частный адрес видят организатор и одобренные участники активного события. Лента его не содержит. После выхода/отмены доступ участника закрывается.
-- `page`: 0..10000, `size`: 1..100; город ищется без учёта регистра.
-- Пароль: от 8 символов до 72 байт UTF-8, хранится BCrypt-хеш. Email приводится к нижнему регистру.
-
-## Как устроен код
-
-```text
-users/ и events/
-├── domain/                          # JPA-модели
-├── application/                     # Сервисы и правила
-└── infrastructure/
-    ├── web/                        # Небольшие контроллеры
-    └── persistence/                # Интерфейсы JpaRepository
-```
-
-Путь запроса: **контроллер → сервис → JpaRepository → PostgreSQL**. Реализацию репозиториев создаёт Spring Data. Отдельных классов-обёрток и дублирующих `Entity` нет.
-
-Валидация и права находятся в сервисах. Контроллеры получают идентификатор текущего пользователя и вызывают сервис. `EventView` нужен для выдачи безопасной карточки; профиль пользователя не возвращает хеш пароля. Плоские заявки без связей/секретов возвращаются напрямую.
-
-`@Transactional` объединяет изменения. Перед изменением заявки блокируется событие через `PESSIMISTIC_WRITE`. Изменения статуса загруженных сущностей Hibernate сохраняет при завершении транзакции (dirty checking); повторный `save` для них не нужен. Новые записи сохраняются через `save`.
-
-Это простая слоистая архитектура: модули и бизнес-правила отделены от REST, но модели и сервисы связаны с JPA. Замена REST не требует изменения сценариев; замена технологии хранения затронет JPA-модели, репозитории и часть сервисов. Полной независимости от хранилища эта версия не обеспечивает - это компромисс в пользу простоты MVP.
-
-Для разбора: `events/domain/Event.kt` → `events/application/EventService.kt` → `events/infrastructure/web/EventController.kt` → `events/infrastructure/persistence/EventRepository.kt`.
-
-Flyway отвечает за миграции, Spring Security - за Basic Auth и BCrypt, JUnit/Testcontainers - за тесты. Spring обрабатывает стандартные ошибки через `ResponseEntityExceptionHandler`; свой обработчик добавляет бизнес-ошибки и безопасный 500.
-
-MVP рассчитан на curl/Postman: CSRF отключён, cookie-сессий и CORS нет. Для браузерного клиента нужно пересмотреть CSRF-защиту, а для внешнего размещения использовать HTTPS.
-
-Карты, чат, фото, платежи и продвижение остаются на следующие версии.
+Compose рассчитан на локальную разработку: gRPC использует внутренний service token и plaintext в закрытой сети, Kafka — plaintext. Для внешнего размещения нужны TLS и настройка доверия между сервисами; HTTP Basic требует HTTPS. CSRF/CORS нужно настроить под будущий браузерный клиент. Frontend, email, push и геокодер в эту версию не входят.

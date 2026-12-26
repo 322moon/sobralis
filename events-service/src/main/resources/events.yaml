@@ -1,0 +1,85 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application:
+    name: events-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/sobralis}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 8
+      transaction-isolation: TRANSACTION_READ_COMMITTED
+      connection-timeout: 3000
+      connection-init-sql: "SET statement_timeout = '5s'; SET lock_timeout = '2s'"
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+grpc:
+  deadline-ms: ${GRPC_DEADLINE_MS:1500}
+internal:
+  token: ${SERVICE_TOKEN}
+
+users:
+  target: ${USERS_TARGET:localhost:9091}
+notifications:
+  target: ${NOTIFICATIONS_TARGET:localhost:9092}
+messaging:
+  topic: application-decisions.v1
+spring.r2dbc:
+  url: ${R2DBC_URL:r2dbc:postgresql://localhost:15432/sobralis}
+  username: ${DB_USER}
+  password: ${DB_PASSWORD}
+  pool:
+    initial-size: 0
+    max-size: 4
+    max-acquire-time: 3s
+spring.kafka:
+  bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+  producer:
+    key-serializer: org.apache.kafka.common.serialization.StringSerializer
+    value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    acks: all
+    properties:
+      enable.idempotence: true
+      max.block.ms: 2000
+      request.timeout.ms: 3000
+      delivery.timeout.ms: 5000
+      linger.ms: 0
+spring.jackson:
+  serialization:
+    write-dates-as-timestamps: false
+  deserialization:
+    fail-on-null-for-primitives: true
+    fail-on-unknown-properties: true
+spring.mvc:
+  async:
+    request-timeout: 5s
+
+spring.r2dbc.properties:
+  connectTimeout: PT3S
+  statementTimeout: PT5S
+  lockWaitTimeout: PT2S
+spring.kafka.admin:
+  fail-fast: false
+  properties:
+    request.timeout.ms: 3000
+    default.api.timeout.ms: 5000
+
+spring.flyway.locations: classpath:db/events
+spring.data.r2dbc.repositories.enabled: false
